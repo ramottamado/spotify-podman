@@ -10,8 +10,8 @@ Runs the Spotify desktop client in a rootless Podman container on a Wayland (GNO
 
 Run these on the host. Use `make -n <target>` to preview a target anywhere.
 ```sh
-make install            # quadlet + build + launcher + desktop + icons + timer
-make install BUILD=no   # same, but skip rebuilding the images
+make install            # quadlet + launcher + desktop + icons + timer; builds the images only if missing
+make install BUILD=yes  # same, but always rebuild the images
 make quadlet            # render *.build.in into build/ and install units + build context
 make build              # quadlet, then start spotify-base-build and spotify-build (blocking oneshots)
 make timer              # install + enable the weekly spotify-build.timer (user unit)

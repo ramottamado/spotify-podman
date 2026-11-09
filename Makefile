@@ -11,8 +11,8 @@ IMAGE       := tamado.codes/library/spotify:latest
 BASE_IMAGE  := tamado.codes/library/ubuntu-spotify-base:26.04
 BUILD_UNITS := spotify-base.build spotify.build
 
-# Set BUILD=no to install without (re)building the images.
-BUILD ?= yes
+# Set BUILD=yes to install with (re)building the images.
+BUILD ?= no
 
 # Detect a toolbox container (toolbox creates /run/.toolboxenv). Override with
 # IN_TOOLBOX=yes|no. Inside toolbox, podman and systemctl must act on the host
@@ -63,8 +63,9 @@ timer:
 	$(SYSTEMCTL) --user daemon-reload
 	$(SYSTEMCTL) --user enable --now spotify-build.timer
 
+## Build the images if they don't exist yet.
 check-image:
-	@$(PODMAN) image exists $(IMAGE) || { echo "Please build the Spotify image first (make build)."; exit 1; }
+	@$(PODMAN) image exists $(IMAGE) || { echo "Spotify image not found, building it."; $(MAKE) build; }
 
 launcher:
 	install -Dm755 $(ROOT)/bin/spotify $(BIN_DIR)/spotify
