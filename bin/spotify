@@ -1,8 +1,5 @@
 #!/bin/bash
 
-: "${WAYLAND_DISPLAY:?no Wayland session}"
-: "${XAUTHORITY:?no Xwayland auth file}"
-
 . "${HOME}/.config/user-dirs.dirs"
 mkdir -p "$HOME/.local/share/spotify"
 
@@ -14,37 +11,70 @@ if podman container exists spotify; then
 	fi
 fi
 
-PROXY_SOCK="$XDG_RUNTIME_DIR/spotify-bus"
-rm -f "$PROXY_SOCK"
+# Display: pass Wayland and X11 (Xwayland) independently, each only if present.
+DISPLAY_ARGS=()
+if [ -n "${WAYLAND_DISPLAY:-}" ]; then
+	DISPLAY_ARGS+=(
+		--env=WAYLAND_DISPLAY
+		--volume "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY:/run/user/${EUID}/$WAYLAND_DISPLAY"
+	)
+fi
+if [ -n "${XAUTHORITY:-}" ] && [ -f "$XAUTHORITY" ]; then
+	DISPLAY_ARGS+=(--env=DISPLAY --env=XAUTHORITY --volume "$XAUTHORITY:$XAUTHORITY:ro")
+	[ -d /tmp/.X11-unix ] && DISPLAY_ARGS+=(--volume /tmp/.X11-unix:/tmp/.X11-unix:ro)
+fi
+if [ ${#DISPLAY_ARGS[@]} -eq 0 ]; then
+	echo "no Wayland or X11 session found" >&2
+	exit 1
+fi
 
-# Filtered session bus for the container
-xdg-dbus-proxy "${DBUS_SESSION_BUS_ADDRESS:-unix:path=$XDG_RUNTIME_DIR/bus}" "$PROXY_SOCK" \
-	--filter \
-	--talk=org.freedesktop.Notifications \
-	--own=org.mpris.MediaPlayer2.spotify \
-	--own='org.mpris.MediaPlayer2.spotify.*' \
-	--call='org.freedesktop.portal.Desktop=org.freedesktop.portal.OpenURI.*@/org/freedesktop/portal/desktop' \
-	--call='org.freedesktop.portal.Desktop=org.freedesktop.portal.Settings.*@/org/freedesktop/portal/desktop' \
-	--call=org.gnome.SessionManager=org.gnome.SessionManager.Inhibit@/org/gnome/SessionManager \
-	--call=org.gnome.SessionManager=org.gnome.SessionManager.Uninhibit@/org/gnome/SessionManager \
-	--broadcast=org.mpris.MediaPlayer2.spotify=org.freedesktop.DBus.Properties.PropertiesChanged@/org/mpris/MediaPlayer2 &
+SESSION_SOCK="$XDG_RUNTIME_DIR/spotify-bus"
+SYSTEM_SOCK="$XDG_RUNTIME_DIR/spotify-system-bus"
+rm -f "$SESSION_SOCK" "$SYSTEM_SOCK"
+
+# One proxy process, two filtered buses (session + system)
+xdg-dbus-proxy \
+	"${DBUS_SESSION_BUS_ADDRESS:-unix:path=$XDG_RUNTIME_DIR/bus}" "$SESSION_SOCK" \
+		--filter \
+		--talk=org.freedesktop.secrets \
+		--talk='org.freedesktop.portal.*' \
+		--talk=org.freedesktop.Notifications \
+		--own=org.mpris.MediaPlayer2.spotify \
+		--own='org.mpris.MediaPlayer2.spotify.*' \
+		--call=org.gnome.SessionManager=org.gnome.SessionManager.Inhibit@/org/gnome/SessionManager \
+		--call=org.gnome.SessionManager=org.gnome.SessionManager.Uninhibit@/org/gnome/SessionManager \
+		--broadcast=org.mpris.MediaPlayer2.spotify=org.freedesktop.DBus.Properties.PropertiesChanged@/org/mpris/MediaPlayer2 \
+	unix:path=/run/dbus/system_bus_socket "$SYSTEM_SOCK" \
+		--filter \
+		--call='org.freedesktop.NetworkManager=org.freedesktop.NetworkManager.state@/org/freedesktop/NetworkManager' \
+		--call='org.freedesktop.NetworkManager=org.freedesktop.DBus.Properties.*@/org/freedesktop/NetworkManager' \
+		--broadcast='org.freedesktop.NetworkManager=*@/org/freedesktop/NetworkManager' &
 PROXY_PID=$!
 
-trap 'kill $PROXY_PID 2>/dev/null; rm -f "$PROXY_SOCK"' EXIT
+trap 'kill $PROXY_PID 2>/dev/null; rm -f "$SESSION_SOCK" "$SYSTEM_SOCK"' EXIT
 
-while [ ! -S "$PROXY_SOCK" ]; do sleep 0.1; done
+# Wait for both sockets, bail out if the proxy died
+for _ in $(seq 50); do
+	[ -S "$SESSION_SOCK" ] && [ -S "$SYSTEM_SOCK" ] && break
+	kill -0 "$PROXY_PID" 2>/dev/null || break
+	sleep 0.1
+done
+if ! { [ -S "$SESSION_SOCK" ] && [ -S "$SYSTEM_SOCK" ]; }; then
+	echo "dbus proxy failed to start" >&2
+	exit 1
+fi
 
 # No exec: the trap must run after the container exits
 podman container run --rm --name spotify \
 	--log-level error \
 	--env=DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/${EUID}/bus" --env=DESKTOP_SESSION \
-	--env=DISPLAY --env=WAYLAND_DISPLAY --env=LANG --env=XAUTHORITY \
+	--env=LANG "${DISPLAY_ARGS[@]}" \
 	--env=XDG_CURRENT_DESKTOP --env=XDG_DATA_DIRS \
 	--env=XDG_MENU_PREFIX --env=XDG_RUNTIME_DIR --env=XDG_SESSION_CLASS \
 	--env=XDG_SESSION_DESKTOP --env=XDG_SESSION_TYPE \
 	--mount=type=tmpfs,destination=/run/user/${EUID},tmpfs-mode=0700,U=true \
-	--volume "$XAUTHORITY:$XAUTHORITY:ro" \
-	--volume "$PROXY_SOCK:/run/user/${EUID}/bus" \
+	--volume "$SESSION_SOCK:/run/user/${EUID}/bus" \
+	--volume "$SYSTEM_SOCK:/run/dbus/system_bus_socket" \
 	--volume "$XDG_RUNTIME_DIR/pipewire-0:/run/user/${EUID}/pipewire-0" \
 	--volume "$XDG_RUNTIME_DIR/pulse:/run/user/${EUID}/pulse" \
 	--device /dev/dri \

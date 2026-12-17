@@ -31,16 +31,17 @@ The devcontainer (`.devcontainer/`) is only for editing. It has no Podman, syste
 ## Architecture
 
 **Two-stage image build via Quadlet.** `quadlet/*.build.in` are templates. `make quadlet` replaces `%HOMEDIR%` with `$HOME` and installs them, using `podman quadlet install` when it's available and otherwise copying them into `~/.config/containers/systemd/`. It also copies the whole `image/` directory there as `spotify`, because both builds use it as their working directory and build context.
-- `Containerfile.base` (`Pull=newer`) is Ubuntu 26.04 plus the Spotify apt repo and runtime deps (`spotify-client`, fonts, GL, `python3-gi`, `rsync`). It also installs the helper scripts into `/usr/local/bin`.
+- `Containerfile.base` (`Pull=newer`) is Ubuntu 26.04 plus the Spotify apt repo (`stable` channel; `testing` shipped a build that busy-spins on split locks) and runtime deps (`spotify-client`, fonts, GL, `python3-gi`, `rsync`). It also installs the helper scripts into `/usr/local/bin`.
 - `Containerfile` (`Pull=never`, `--no-cache`) builds on the local base image. It runs `dist-upgrade` and creates the UID/GID 1000 `spotify` user (replacing the stock `ubuntu` user). Because of `--no-cache`, every rebuild picks up Spotify updates.
 - `systemd/spotify-build.timer` triggers the weekly rebuild; `make timer` (part of `make install`) installs and enables it.
 
-**Host launcher (`bin/spotify`).** It needs `WAYLAND_DISPLAY` and `XAUTHORITY`. If a `spotify` container is already running, it forwards the args with `podman exec`, so the client stays single-instance. Otherwise it starts `xdg-dbus-proxy` on `$XDG_RUNTIME_DIR/spotify-bus` and mounts that socket as the container's session bus. The container runs with `--userns=keep-id`, `--cap-drop=all` and host network/IPC. It also gets PipeWire/Pulse sockets, `/dev/dri`, and the XDG user dirs read-only. `~/.local/share/spotify` is persisted as the container's `/home/spotify`.
+**Host launcher (`bin/spotify`).** It needs `WAYLAND_DISPLAY` or `XAUTHORITY` and passes through whichever display is present. If a `spotify` container is already running, it forwards the args with `podman exec`, so the client stays single-instance. Otherwise it starts one `xdg-dbus-proxy` serving two filtered sockets: `$XDG_RUNTIME_DIR/spotify-bus` (mounted as the container's session bus) and `$XDG_RUNTIME_DIR/spotify-system-bus` (mounted as `/run/dbus/system_bus_socket`). It waits for both sockets and exits if the proxy dies. The container runs with `--userns=keep-id`, `--cap-drop=all` and host network/IPC. It also gets PipeWire/Pulse sockets, `/dev/dri`, and the XDG user dirs read-only. `~/.local/share/spotify` is persisted as the container's `/home/spotify`.
 
 **D-Bus allowlist ties the pieces together.** Every D-Bus interaction a container-side script makes must be allowed by a matching `--talk`/`--call`/`--own`/`--broadcast` rule in `bin/spotify`, or it fails silently inside the container:
 - `entrypoint.sh` registers `org.gnome.Epiphany.desktop` as the default web browser. That desktop file runs `default-browser`, which opens links on the host through `org.freedesktop.portal.OpenURI`.
 - `spotify-inhibitor.py` listens for MPRIS `PropertiesChanged` broadcasts. While anything is `Playing`, it calls `org.gnome.SessionManager.Inhibit`/`Uninhibit` (suspend flag 4).
-- Spotify itself owns `org.mpris.MediaPlayer2.spotify*` and uses Notifications and portal Settings.
+- Spotify itself owns `org.mpris.MediaPlayer2.spotify*` and talks to Notifications, the desktop portals (`org.freedesktop.portal.*`) and the Secret Service (`org.freedesktop.secrets`).
+- On the system bus, Spotify reads NetworkManager's `state` and properties and receives its signals. Other system services (login1, UPower, BlueZ) are filtered out; Spotify gets an error reply right away and carries on.
 
 `entrypoint.sh` runs the inhibitor and Spotify side by side, uses `wait -n`, then `kill 0`. If either process exits, the container stops.
 

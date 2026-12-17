@@ -5,7 +5,7 @@ Runs the Spotify desktop client in a rootless Podman container on a Wayland (GNO
 ## Requirements
 
 - Podman (with Quadlet support) and a systemd `--user` session
-- A Wayland session (`WAYLAND_DISPLAY`, `XAUTHORITY`) with PipeWire/PulseAudio
+- A Wayland or X11 session (`WAYLAND_DISPLAY` and/or `XAUTHORITY`) with PipeWire/PulseAudio
 - `xdg-dbus-proxy`, `make`
 
 ## Install
@@ -52,9 +52,9 @@ Makefile
 
 ## How it works
 
-- **Images:** `Containerfile.base` is Ubuntu plus the Spotify apt repo and runtime dependencies. `Containerfile` builds on it with `--no-cache` and creates the UID 1000 `spotify` user.
+- **Images:** `Containerfile.base` is Ubuntu plus the Spotify apt repo (`stable` channel) and runtime dependencies. `Containerfile` builds on it with `--no-cache` and creates the UID 1000 `spotify` user.
 - **Sandbox:** the container runs with `--userns=keep-id` and `--cap-drop=all`. It gets only the Wayland, audio and GPU devices it needs, plus read-only XDG user dirs.
-- **D-Bus:** the session bus is filtered by `xdg-dbus-proxy`. Only the allowlisted names in `bin/spotify` are reachable: MPRIS, notifications, the OpenURI portal for links and the GNOME session manager inhibitor.
+- **D-Bus:** one `xdg-dbus-proxy` filters both buses. Only the allowlisted names in `bin/spotify` are reachable. On the session bus: MPRIS, notifications, the desktop portals, the Secret Service and the GNOME session manager inhibitor. On the system bus: read-only NetworkManager state.
 - **Suspend inhibit:** `spotify-inhibitor.py` blocks suspend on the host while anything is playing.
 
 ## Data
