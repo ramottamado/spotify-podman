@@ -54,7 +54,7 @@ Makefile
 
 - **Images:** `Containerfile.base` is Ubuntu plus the Spotify apt repo (`stable` channel) and runtime dependencies. `Containerfile` builds on it with `--no-cache` and creates the UID 1000 `spotify` user.
 - **Sandbox:** the container runs with `--userns=keep-id` and `--cap-drop=all`. It gets only the Wayland, audio and GPU devices it needs, plus read-only XDG user dirs.
-- **D-Bus:** one `xdg-dbus-proxy` filters both buses. Only the allowlisted names in `bin/spotify` are reachable. On the session bus: MPRIS, notifications, the desktop portals, the Secret Service and the GNOME session manager inhibitor. On the system bus: read-only NetworkManager state.
+- **D-Bus:** one `xdg-dbus-proxy` filters both buses. Only the allowlisted names in `bin/spotify` are reachable. On the session bus: MPRIS, notifications, the desktop portals, the Secret Service and the GNOME session manager inhibitor. On the system bus: read-only NetworkManager state and logind's suspend inhibitor and `PrepareForSleep` signal.
 - **Suspend inhibit:** `spotify-inhibitor.py` blocks suspend on the host while anything is playing.
 
 ## Data

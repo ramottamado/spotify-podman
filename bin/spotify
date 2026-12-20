@@ -46,6 +46,8 @@ xdg-dbus-proxy \
 		--broadcast=org.mpris.MediaPlayer2.spotify=org.freedesktop.DBus.Properties.PropertiesChanged@/org/mpris/MediaPlayer2 \
 	unix:path=/run/dbus/system_bus_socket "$SYSTEM_SOCK" \
 		--filter \
+		--call='org.freedesktop.login1=org.freedesktop.login1.Manager.Inhibit@/org/freedesktop/login1' \
+		--broadcast='org.freedesktop.login1=org.freedesktop.login1.Manager.PrepareForSleep@/org/freedesktop/login1' \
 		--call='org.freedesktop.NetworkManager=org.freedesktop.NetworkManager.state@/org/freedesktop/NetworkManager' \
 		--call='org.freedesktop.NetworkManager=org.freedesktop.DBus.Properties.*@/org/freedesktop/NetworkManager' \
 		--broadcast='org.freedesktop.NetworkManager=*@/org/freedesktop/NetworkManager' &

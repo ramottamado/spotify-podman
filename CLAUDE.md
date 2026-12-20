@@ -41,7 +41,7 @@ The devcontainer (`.devcontainer/`) is only for editing. It has no Podman, syste
 - `entrypoint.sh` registers `org.gnome.Epiphany.desktop` as the default web browser. That desktop file runs `default-browser`, which opens links on the host through `org.freedesktop.portal.OpenURI`.
 - `spotify-inhibitor.py` listens for MPRIS `PropertiesChanged` broadcasts. While anything is `Playing`, it calls `org.gnome.SessionManager.Inhibit`/`Uninhibit` (suspend flag 4).
 - Spotify itself owns `org.mpris.MediaPlayer2.spotify*` and talks to Notifications, the desktop portals (`org.freedesktop.portal.*`) and the Secret Service (`org.freedesktop.secrets`).
-- On the system bus, Spotify reads NetworkManager's `state` and properties and receives its signals. Other system services (login1, UPower, BlueZ) are filtered out; Spotify gets an error reply right away and carries on.
+- On the system bus, Spotify reads NetworkManager's `state` and properties and receives its signals. It can also call `org.freedesktop.login1.Manager.Inhibit` and receive `PrepareForSleep`; the call was seen once at startup, not tied to playback (so `spotify-inhibitor.py` is still needed to block suspend while playing). Other system services (UPower, BlueZ) are filtered out; Spotify gets an error reply right away and carries on.
 
 `entrypoint.sh` runs the inhibitor and Spotify side by side, uses `wait -n`, then `kill 0`. If either process exits, the container stops.
 
